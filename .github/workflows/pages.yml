@@ -21,14 +21,36 @@ jobs:
           python-version: '3.12'
       - name: Check question totals and LaTeX generation
         run: npm test
-      - name: Install browser compiler
+      - name: Check compiler installation and package bundling
+        run: python -m unittest discover -s tests -p 'test_*.py'
+      - name: Validate all requested TeX packages against the real frozen database
+        run: python scripts/bundle_texlive.py --check-packages
+      - name: Install browser engine and frozen TeX package bundle
         run: python scripts/prepare_compiler.py
       - name: Install browser check dependencies
         run: |
           pip install playwright
           playwright install --with-deps chromium
+      - name: Build the format using the actual browser engine and bundled packages
+        run: python scripts/build_browser_format.py
+      - name: Verify that the browser format was generated
+        run: |
+          python - <<'PYCODE'
+          import hashlib
+          import json
+          from pathlib import Path
+          directory = Path("web/vendor/swiftlatex")
+          manifest = json.loads((directory / "release.json").read_text())
+          print(json.dumps({key: manifest.get(key) for key in ("bootstrap_version", "format_origin", "format_size")}, indent=2))
+          assert manifest.get("bootstrap_version") == 2, "Use the updated scripts/prepare_compiler.py."
+          assert manifest.get("format_origin") == "built-with-bundled-texlive", "Run scripts/build_browser_format.py after prepare_compiler.py and before the PDF test, in this same job."
+          data = (directory / "swiftlatexpdftex.fmt").read_bytes()
+          assert len(data) == manifest["format_size"], "The generated format has the wrong size."
+          assert hashlib.sha256(data).hexdigest() == manifest["sha256"]["swiftlatexpdftex.fmt"], "The generated format checksum is wrong."
+          print("Generated browser format metadata and bytes: PASS")
+          PYCODE
       - name: Check browser compilation before publishing
-        run: python tests/browser_smoke.py --require-compiler
+        run: python tests/browser_smoke.py --require-compiler --base-path /qpbuilder
       - uses: actions/upload-pages-artifact@v3
         with:
           path: web
