@@ -1,0 +1,7 @@
+{
+  "name": "upes-question-paper-builder",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": { "test": "node --test tests/model.test.js", "serve": "python3 -m http.server 8000 --directory web" }
+}

@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex,nofollow">
+  <title>Paperform · UPES Question Paper Builder</title>
+  <link rel="icon" href="./assets/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <a class="skip" href="#workspace">Skip to editor</a>
+  <header class="topbar">
+    <a class="brand" href="./" aria-label="Paperform home"><span class="brand-icon" aria-hidden="true">P<span>•</span></span><span>paperform<small>UPES QUESTION PAPER BUILDER</small></span></a>
+    <div class="top-actions"><span class="session-badge"><i></i> This tab only</span><button id="demo" class="btn quiet">Load example</button><button id="reset" class="btn outline danger-text">Clear paper</button></div>
+  </header>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="side-label">YOUR WORKSPACE</div>
+      <nav class="steps" aria-label="Paper editor steps">
+        <button class="step active" data-step="details"><span>01</span><div>Paper details<small>Course, exam &amp; instructions</small></div></button>
+        <button class="step" data-step="questions"><span>02</span><div>Questions<small>Sections, marks &amp; figures</small></div></button>
+        <button class="step" data-step="review"><span>03</span><div>Review &amp; export<small>Validate and compile PDF</small></div></button>
+      </nav>
+      <div class="paper-summary"><div class="side-label">PAPER AT A GLANCE</div><h3 id="summary-type">End semester</h3><div class="summary-line"><span>Questions filled</span><strong id="summary-filled">0 / 11</strong></div><div class="progress"><i id="fill-progress"></i></div><div class="summary-line"><span>Allocated marks</span><strong id="summary-marks">100 / 100</strong></div><div id="section-summary"></div></div>
+      <div class="privacy-note"><span aria-hidden="true">◇</span><strong>A fresh start, every time.</strong><p>No autosave or saved history. Refreshing or closing this tab clears your questions and images. Download your paper before leaving.</p><button class="link-button" id="help-button">How it works ↗</button></div>
+      <div class="sidebar-foot">SOAE template <span>•</span> LaTeX typesetting</div>
+    </aside>
+    <main id="workspace" tabindex="-1">
+      <div class="workspace-heading"><div><div class="eyebrow">ASSESSMENT STUDIO</div><h1 id="step-title">Let’s set up your paper.</h1><p id="step-description">Start with an exam format, then make it your own.</p></div><span class="template-tag">SOAE layout</span></div>
+      <div class="work-grid">
+        <section class="editor-panel" aria-label="Paper form"><form id="paper-form" autocomplete="off" novalidate><div id="editor"></div></form></section>
+        <section class="preview-panel" aria-label="Paper preview">
+          <div class="preview-toolbar"><div class="preview-tabs" role="tablist" aria-label="Preview mode"><button id="layout-tab" role="tab" data-preview="layout" aria-selected="true">Layout</button><button id="pdf-tab" role="tab" data-preview="pdf" aria-selected="false">PDF</button><button id="source-tab" role="tab" data-preview="source" aria-selected="false">LaTeX</button></div><span id="preview-label">LIVE LAYOUT</span></div>
+          <div class="preview-note" id="preview-note">Layout draft · Compile for exact pagination and rendered equations.</div>
+          <div id="preview-layout" class="preview-scroll"><article id="paper-preview" class="paper-sheet"></article></div>
+          <div id="preview-pdf" class="pdf-pane" hidden><div class="empty-state"><span>↗</span><h3>Your typeset paper appears here.</h3><p>Complete the form and compile your PDF from Review &amp; export.</p></div></div>
+          <div id="preview-source" hidden><div class="source-toolbar"><span>main.tex</span><button type="button" id="copy-source" class="link-button">Copy source</button></div><pre id="latex-source" tabindex="0"></pre></div>
+          <div class="preview-footer"><span id="preview-size">US Letter · 1 inch margins</span><span>UPES / SOAE</span></div>
+        </section>
+      </div>
+    </main>
+  </div>
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+  <dialog id="confirm-dialog" aria-labelledby="confirm-title"><form method="dialog"><div class="eyebrow">CURRENT PAPER</div><h2 id="confirm-title"></h2><p id="confirm-message"></p><div class="dialog-actions"><button class="btn outline" value="cancel">Keep editing</button><button class="btn primary" id="confirm-yes" value="confirm">Continue</button></div></form></dialog>
+  <dialog id="help-dialog"><div class="eyebrow">QUICK GUIDE</div><h2>From question to question paper.</h2><ol><li>Choose a preset and fill in the course details.</li><li>Add questions, marks, COs, optional OR choices and figures.</li><li>Check the marks total, then compile and download the PDF.</li></ol><h3>Writing mathematics</h3><p>In Text + math mode, write ordinary text and put LaTeX mathematics inside <code>$...$</code>, <code>\(...\)</code> or <code>\[...\]</code>. For example: <code>$\frac{dy}{dx}=x+y$</code>. Ordinary %, &amp; and underscores are escaped for you.</p><p>Choose Full LaTeX for lists, tables, or code. Do not add a document preamble. The template includes amsmath, amssymb, graphicx, array and longtable. Put text such as α or π in LaTeX math as <code>$\alpha$</code> or <code>$\pi$</code>.</p><h3>Your session</h3><p>Questions and images are held in memory in this tab. There is no autosave, browser database, analytics or account. The compiler downloads public TeX packages; question content stays in your browser in the default mode. Browsers may cache public website and compiler files. Explicitly downloaded PDFs and source ZIPs stay on your device.</p><p>End semester uses the supplied 100-mark pattern. Mid semester and CCT use editable starter patterns; confirm them against your school’s requirements. The supplied page size is US Letter; A4 is also available.</p><button id="close-help" class="btn primary">Back to my paper</button></dialog>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

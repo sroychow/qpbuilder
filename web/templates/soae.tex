@@ -1,0 +1,43 @@
+% UPES SOAE question paper template. The supplied Word file is US Letter.
+% Tokens are filled by latex.js; this file controls the print layout.
+\documentclass[11pt,@@PAGE_SIZE@@]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb,graphicx,array,longtable}
+\usepackage{mathptmx}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{3pt}
+\setlength{\tabcolsep}{6pt}
+\renewcommand{\arraystretch}{1.3}
+\setlength{\emergencystretch}{2em}
+\pagestyle{plain}
+% A nonbreaking rule keeps section/OR labels with the following question.
+\newcommand{\QPkeeprule}{\noalign{\penalty10000\hrule height\arrayrulewidth\penalty10000}}
+\begin{document}
+@@COVER@@
+\noindent\begin{tabular}{|m{\dimexpr0.46\textwidth-2\tabcolsep-1.5\arrayrulewidth\relax}|m{\dimexpr0.54\textwidth-2\tabcolsep-1.5\arrayrulewidth\relax}|}\hline
+\textbf{Name:}\newline\textbf{Enrolment No:} & \begin{minipage}[c][18mm][c]{\linewidth}\centering\includegraphics[width=40mm]{upes-logo.png}\end{minipage}\tabularnewline\hline
+\end{tabular}\par
+\noindent\begin{tabular}{|p{\dimexpr\textwidth-2\tabcolsep-2\arrayrulewidth\relax}|}\hline
+\centering\textbf{UPES}\newline\textbf{@@TITLE@@}\newline\textbf{@@SET@@}\tabularnewline[3mm]
+\begin{tabular}{@{}p{\dimexpr0.62\textwidth-2\tabcolsep\relax}p{\dimexpr0.38\textwidth-2\tabcolsep-3\arrayrulewidth\relax}@{}}
+\textbf{Course:} @@COURSE@@ & \textbf{Semester:} @@SEMESTER@@ \\
+\textbf{Program:} @@PROGRAMME@@ & \textbf{Time:} @@DURATION@@ \\
+\textbf{Course Code:} @@CODE@@ & \textbf{Max. Marks:} @@MAX_MARKS@@
+\end{tabular}\tabularnewline[2mm]
+\textbf{Instructions:}\newline @@INSTRUCTIONS@@\tabularnewline[2mm]\hline
+\end{tabular}\par
+\setlength{\LTpre}{0pt}
+\setlength{\LTpost}{0pt}
+\begin{longtable}{|p{0.075\textwidth}|p{\dimexpr0.725\textwidth-8\tabcolsep-5\arrayrulewidth\relax}|>{\centering\arraybackslash}p{0.11\textwidth}|>{\centering\arraybackslash}p{0.09\textwidth}|}
+\hline
+\textbf{S. No.} & \textbf{Statement of question} & \textbf{Marks} & \textbf{CO} \\\hline
+\endfirsthead
+\multicolumn{4}{l}{\small\textit{@@CODE@@ --- @@SET@@ (continued)}}\\
+\hline
+\textbf{S. No.} & \textbf{Statement of question} & \textbf{Marks} & \textbf{CO} \\\hline
+\endhead
+\endfoot
+\endlastfoot
+@@QUESTIONS@@
+\end{longtable}
+\end{document}
