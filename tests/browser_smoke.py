@@ -72,9 +72,21 @@ def main(require_compiler):
             assert page.context.cookies() == []
             assert page.evaluate('navigator.serviceWorker.getRegistrations().then(x => x.length)') == 0
             if require_compiler:
+                # The deployed format must work without a format download from
+                # either public package service. Package/font requests remain allowed.
+                external_formats=[]
+                def request_check(request):
+                    if '.swiftlatex.com/' in request.url and 'swiftlatexpdftex.fmt' in request.url:
+                        external_formats.append(request.url)
+                page.on('request',request_check)
+                page.route('https://**.swiftlatex.com/**swiftlatexpdftex.fmt*',lambda route:route.abort())
                 page.locator('#compile').click()
                 page.wait_for_function('!!document.querySelector("#preview-pdf iframe") || (!document.querySelector("#compile")?.disabled && document.querySelector(".compile-status")?.textContent)', timeout=300000)
-                assert page.locator('#preview-pdf iframe').count() == 1, page.locator('.compile-status').inner_text() + '\n' + page.locator('.log').inner_text() if page.locator('.log').count() else page.locator('.compile-status').inner_text()
+                if page.locator('#preview-pdf iframe').count()!=1:
+                    message=page.locator('.compile-status').inner_text()
+                    if page.locator('.log').count():message+='\n'+page.locator('.log').inner_text()
+                    raise AssertionError(message)
+                assert not external_formats, f'Unexpected external format request: {external_formats}'
                 with page.expect_download() as event:
                     page.locator('#download-pdf').click()
                 pdf_path = Path(temporary)/'paper.pdf';event.value.save_as(pdf_path)
