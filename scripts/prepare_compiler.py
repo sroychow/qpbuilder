@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Install official SwiftLaTeX release files into the static site. No npm build needed."""
 import hashlib
+import importlib.util
 import io
 import json
 from pathlib import Path
@@ -19,44 +20,49 @@ FORMAT_SOURCE = f'https://raw.githubusercontent.com/SwiftLaTeX/Texlive-Ondemand/
 FORMAT_SHA256 = '3134ef8cbfa829780fc0b63b5320fb680e8f895f0c7f48ecb82af159098760ec'
 FORMAT_SIZE = 10360227
 REQUIRED = ENGINE_FILES | {FORMAT_NAME}
-BOOTSTRAP_VERSION = 1
+BOOTSTRAP_VERSION = 2
+RUNTIME_DEST = ROOT / 'web/vendor/texlive'
 
-# The upstream worker normally locates this file through its remote kpathsea
-# callback. Resolve our explicitly preloaded format first, using the same C ABI.
-# TeX packages continue to use the configured public package endpoint.
-FORMAT_HOOK = r'''
-/* QP_LOCAL_FORMAT_V1: format supplied by this deployment, never the package CDN. */
-if (UTF8ToString(nameptr) === "swiftlatexpdftex.fmt") {
-  const localFormat = WORKROOT + "/swiftlatexpdftex.fmt";
-  if (!FS.analyzePath(localFormat).exists) return 0;
-  if (typeof stringToNewUTF8 === "function") return stringToNewUTF8(localFormat);
-  if (typeof allocateUTF8 === "function") return allocateUTF8(localFormat);
-  const length = lengthBytesUTF8(localFormat) + 1;
-  const pointer = _malloc(length);
-  stringToUTF8(localFormat, pointer, length);
-  return pointer;
-}
-'''
+def recipe_hash():
+    digest=hashlib.sha256()
+    for name in ['prepare_compiler.py','bundle_texlive.py','texlive-worker.js','build_browser_format.py']:
+        digest.update(name.encode());digest.update((ROOT/'scripts'/name).read_bytes())
+    return digest.hexdigest()
 
 def patch_worker(data):
     source = data.decode('utf-8')
-    if 'QP_LOCAL_FORMAT_V1' in source:
+    if 'QP_LOCAL_TEX_V2' in source:
         return data
     pattern = r'(function\s+kpse_find_file_impl\s*\(\s*nameptr\s*,\s*format\s*,\s*_mustexist\s*\)\s*\{)'
-    source, count = re.subn(pattern, lambda m: m[1] + FORMAT_HOOK, source)
+    source, count = re.subn(pattern, lambda m: m[1] + '\n/* QP_LOCAL_TEX_V2 */ return qpFindFile(nameptr,format);\n', source)
     if count != 1:
         raise RuntimeError('The downloaded worker has an unexpected kpathsea API; refusing to install an unpatched compiler.')
-    return source.encode('utf-8')
+    adapter=(ROOT/'scripts/texlive-worker.js').read_text()
+    return (adapter+'\n'+source).encode('utf-8')
+
+def bundle_runtime():
+    spec=importlib.util.spec_from_file_location('qp_texlive_bundle',ROOT/'scripts/bundle_texlive.py')
+    module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
+    return module.build(RUNTIME_DEST)
 
 def installed(destination):
     try:
         manifest = json.loads((destination / 'release.json').read_text())
         if manifest.get('bootstrap_version') != BOOTSTRAP_VERSION:
             return False
+        if manifest.get('recipe_sha256')!=recipe_hash():return False
         for name in REQUIRED:
             if hashlib.sha256((destination / name).read_bytes()).hexdigest() != manifest['sha256'][name]:
                 return False
-        return manifest['sha256'][FORMAT_NAME] == FORMAT_SHA256 and (destination / 'FORMAT-LICENSE').is_file() and (destination / 'LICENSE').is_file()
+        runtime=json.loads((RUNTIME_DEST/'manifest.json').read_text())
+        if runtime.get('version')!=2 or not (RUNTIME_DEST/'manifest.js').is_file():return False
+        if not runtime.get('sizes') or 'article.cls' not in runtime.get('files',{}):return False
+        if hashlib.sha256((RUNTIME_DEST/'manifest.json').read_bytes()).hexdigest()!=manifest.get('runtime_manifest_sha256'):return False
+        for path,size in runtime['sizes'].items():
+            if not re.fullmatch(r'files/[a-f0-9]{64}',path):return False
+            if (RUNTIME_DEST/path).stat().st_size!=size:return False
+        format_ok=manifest.get('format_origin')=='built-with-bundled-texlive' or manifest['sha256'][FORMAT_NAME]==FORMAT_SHA256
+        return format_ok and (destination / 'FORMAT-LICENSE').is_file() and (destination / 'LICENSE').is_file()
     except (OSError, ValueError, KeyError):
         return False
 
@@ -96,6 +102,7 @@ def main():
     contents['swiftlatexpdftex.js'] = patch_worker(contents['swiftlatexpdftex.js'])
     license_text = fetch(f'https://raw.githubusercontent.com/SwiftLaTeX/SwiftLaTeX/{TAG}/LICENSE')
     format_license = fetch(f'{FORMAT_SOURCE}/LICENSE')
+    bundle_runtime()
     checksums = {}
     for name, data in contents.items():
         if name.endswith('.wasm') and not data.startswith(b'\0asm'):
@@ -105,10 +112,12 @@ def main():
     # Keep upstream notices and complete upstream source link with the distribution.
     (DEST / 'LICENSE').write_bytes(license_text)
     (DEST / 'FORMAT-LICENSE').write_bytes(format_license)
-    manifest = {'release': TAG, 'source': release['html_url'], 'bootstrap_version': BOOTSTRAP_VERSION,
-                'format_source': f'{FORMAT_SOURCE}/{FORMAT_NAME}', 'format_size': FORMAT_SIZE, 'sha256': checksums}
+    manifest = {'release': TAG, 'source': release['html_url'], 'bootstrap_version': BOOTSTRAP_VERSION,'recipe_sha256':recipe_hash(),
+                'format_source': f'{FORMAT_SOURCE}/{FORMAT_NAME}', 'format_origin':'upstream-bootstrap',
+                'runtime_manifest_sha256':hashlib.sha256((RUNTIME_DEST/'manifest.json').read_bytes()).hexdigest(),
+                'format_size': FORMAT_SIZE, 'sha256': checksums}
     (DEST / 'release.json').write_text(json.dumps(manifest, indent=2) + '\n')
-    print('Browser compiler installed. Serve web/ over HTTP, or deploy with GitHub Pages.')
+    print('Engine and TeX packages installed. Run python3 scripts/build_browser_format.py to generate the matching browser format before deployment.')
 
 if __name__ == '__main__':
     try:

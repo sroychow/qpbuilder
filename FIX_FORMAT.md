@@ -1,3 +1,5 @@
+> Superseded by version 1.0.2. Apply FIX_PACKAGES.md instead; public package services are no longer used.
+
 # Fix missing SwiftLaTeX format in GitHub Pages deployment
 
 The original installer downloaded the JavaScript and WebAssembly engine but did not include its required `swiftlatexpdftex.fmt`. The engine tried to retrieve this format from a public package service during compilation. That request failed in the reported deployment. The traceback is from the PDF smoke test, not the Pages publishing step.
