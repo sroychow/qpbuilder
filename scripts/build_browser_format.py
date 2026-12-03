@@ -11,6 +11,48 @@ import threading
 
 ROOT=Path(__file__).resolve().parents[1]
 
+# INITEX derives its output job name from the resolved input filename. The
+# upstream worker reads a fixed pdflatex.fmt after compileformat. Preloading the
+# entry file under its real name prevents the content-addressed resolver from
+# changing that job name to a hash.
+FORMAT_BUILD_JS = r"""async () => {
+  const options={cache:'no-store',credentials:'omit'};
+  const runtimeBase=new URL('./vendor/texlive/',location.href);
+  const response=await fetch(new URL('manifest.json',runtimeBase),options);
+  if(!response.ok)throw new Error('Cannot load the bundled TeX manifest for format generation.');
+  const manifest=await response.json();
+  const entry=manifest.files?.['pdflatex.ini'];
+  if(!/^files\/[a-f0-9]{64}$/.test(entry||''))throw new Error('The bundled pdflatex.ini entry is missing or invalid.');
+  const input=await fetch(new URL(entry,runtimeBase),options);
+  if(!input.ok)throw new Error('Cannot load the bundled pdflatex.ini for format generation.');
+  const ini=new Uint8Array(await input.arrayBuffer());
+  if(!ini.length)throw new Error('The bundled pdflatex.ini is empty.');
+  return new Promise((resolve,reject) => {
+    const worker=new Worker(new URL('./vendor/swiftlatex/swiftlatexpdftex.js',location.href));
+    const timer=setTimeout(()=>finish(new Error('Browser format build timed out.')),180000);
+    let started=false;
+    function finish(error,value){clearTimeout(timer);worker.terminate();error?reject(error):resolve(value);}
+    worker.onerror=e=>finish(new Error(e.message||'Format worker failed.'));
+    worker.onmessage=async e=>{
+      const d=e.data;
+      if(d.cmd==='compile') {
+        if(d.result!=='ok'||!d.pdf)return finish(new Error(d.log||'Format build failed.'));
+        const reader=new FileReader();
+        reader.onerror=()=>finish(new Error('Cannot read the generated format.'));
+        reader.onload=()=>finish(null,{base64:reader.result.split(',')[1],log:d.log||''});
+        reader.readAsDataURL(new Blob([d.pdf]));
+      } else if(!started&&d.result) {
+        if(d.result!=='ok')return finish(new Error('Cannot start the format compiler.'));
+        started=true;
+        // FIFO: the real input filename must exist before INITEX starts.
+        worker.postMessage({cmd:'writefile',url:'pdflatex.ini',src:ini});
+        worker.postMessage({cmd:'setmainfile',url:'pdflatex.ini'});
+        worker.postMessage({cmd:'compileformat'});
+      }
+    };
+  });
+}"""
+
 class Handler(SimpleHTTPRequestHandler):
     def log_message(self,*args):pass
     def end_headers(self):
@@ -32,28 +74,7 @@ def build():
                 else:blocked.append(request.request.url);request.abort()
             context.route('**/*',route)
             page=context.new_page();page.goto(origin+'/')
-            result=page.evaluate('''() => new Promise((resolve,reject) => {
-              const worker=new Worker(new URL('./vendor/swiftlatex/swiftlatexpdftex.js',location.href));
-              const timer=setTimeout(()=>finish(new Error('Browser format build timed out.')),180000);
-              let started=false;
-              function finish(error,value){clearTimeout(timer);worker.terminate();error?reject(error):resolve(value);}
-              worker.onerror=e=>finish(new Error(e.message||'Format worker failed.'));
-              worker.onmessage=async e=>{
-                const d=e.data;
-                if(d.cmd==='compile') {
-                  if(d.result!=='ok'||!d.pdf)return finish(new Error(d.log||'Format build failed.'));
-                  const reader=new FileReader();
-                  reader.onerror=()=>finish(new Error('Cannot read the generated format.'));
-                  reader.onload=()=>finish(null,{base64:reader.result.split(',')[1],log:d.log||''});
-                  reader.readAsDataURL(new Blob([d.pdf]));
-                } else if(!started&&d.result) {
-                  if(d.result!=='ok')return finish(new Error('Cannot start the format compiler.'));
-                  started=true;
-                  worker.postMessage({cmd:'setmainfile',url:'pdflatex.ini'});
-                  worker.postMessage({cmd:'compileformat'});
-                }
-              };
-            })''')
+            result=page.evaluate(FORMAT_BUILD_JS)
             browser.close()
         if blocked:raise RuntimeError('Unexpected external requests during format generation: '+repr(blocked))
         data=base64.b64decode(result['base64'],validate=True)
