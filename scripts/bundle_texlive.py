@@ -185,6 +185,27 @@ def virtual_font_dependencies(data):
             raise ValueError(f'Invalid virtual font opcode: {opcode}')
     raise ValueError('Truncated virtual font')
 
+def font_dependency_packages(database,files):
+    """Resolve undeclared VF metric dependencies using the pinned database."""
+    available={PurePosixPath(path).name for path in files}
+    missing={name+'.tfm' for path,data in files.items() if path.endswith('.vf')
+             for name in virtual_font_dependencies(data) if name+'.tfm' not in available}
+    if not missing:return []
+    providers={name:set() for name in missing}
+    for package,record in database.items():
+        if not record.get('containerchecksum') or package.endswith('.ARCH'):continue
+        for path in record['runfiles']:
+            path=normalize_path(path)
+            name=PurePosixPath(path).name
+            if name in providers and path.startswith('fonts/tfm/'):
+                providers[name].add(package)
+    errors=[]
+    for name,packages in sorted(providers.items()):
+        if not packages:errors.append(name+' has no runtime provider in the frozen database')
+        elif len(packages)>1:errors.append(name+' has ambiguous providers: '+', '.join(sorted(packages)))
+    if errors:raise RuntimeError('Cannot resolve font dependencies: '+'; '.join(errors))
+    return sorted({next(iter(packages)) for packages in providers.values()})
+
 def validate_font_dependencies(files,font_map):
     """Check indirect metrics and the template fonts' embeddable outlines."""
     by_name={PurePosixPath(path).name:data for path,data in files.items()}
@@ -298,11 +319,11 @@ def build(destination=DEST):
     destination=Path(destination)
     destination.mkdir(parents=True,exist_ok=True)
     archives=destination/'archives';archives.mkdir(exist_ok=True)
-    files={};metadata=[]
-    for name in selected:
+    files={};metadata=[];processed=set()
+    def install_package(name):
         record=database[name]
         checksum=record.get('containerchecksum')
-        if not checksum or not record['runfiles']:continue
+        if not checksum or not record['runfiles']:return
         print(f'Bundling TeX package: {name}',flush=True)
         data,_=mirrored(f'archive/{name}.tar.xz',checksum)
         (archives/f'{name}.tar.xz').write_bytes(data)
@@ -323,6 +344,17 @@ def build(destination=DEST):
             else:
                 (archives/f'{name}.doc.tar.xz').write_bytes(docs)
                 package_metadata['documentation_status']='bundled'
+    pending=selected
+    while pending:
+        for name in pending:
+            install_package(name)
+            processed.add(name)
+        providers=font_dependency_packages(database,files)
+        if not providers:break
+        pending=sorted(set(dependencies(database,providers))-processed)
+        if not pending:
+            raise RuntimeError('Frozen font packages advertise missing metrics that their runtime archives did not provide: '+', '.join(providers))
+        print('Adding indirect font dependency packages: '+', '.join(pending),flush=True)
     return write_bundle(files,metadata,destination,hashlib.sha256(database_bytes).hexdigest())
 
 if __name__=='__main__':

@@ -123,4 +123,4 @@ if __name__ == '__main__':
     try:
         main()
     except Exception as exc:
-        raise SystemExit(f'Compiler installation failed: {exc}\nCheck internet access to GitHub and rerun this script. Source export does not require the browser compiler.')
+        raise SystemExit(f'Compiler installation failed: {exc}\nCorrect the specific error above before deploying. Source export does not require the browser compiler.')
