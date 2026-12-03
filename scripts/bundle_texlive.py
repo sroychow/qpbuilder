@@ -12,6 +12,7 @@ from pathlib import Path, PurePosixPath
 import re
 import tarfile
 import tempfile
+import time
 import urllib.error
 import urllib.request
 
@@ -48,21 +49,29 @@ VERSION = 2
 # Published frozen database checksum (texlive.tlpdb.sha512, 2020-03-10).
 DATABASE_SHA512 = '6b18d0cfb1ee67616835ae73b0b157800c8de67e6f538341fb08c8723a87a402ec98e5eab16134371e0c5c194e9745c531f86388325807f73e866c0f5de5edd4'
 
-def fetch(url):
+def fetch(url,timeout=90):
     request=urllib.request.Request(url,headers={'User-Agent':'UPES-QP-Builder/1.0.2'})
-    with urllib.request.urlopen(request,timeout=90) as response:
+    with urllib.request.urlopen(request,timeout=timeout) as response:
         return response.read()
 
-def mirrored(path, expected=None):
+def mirrored(path, expected=None, attempts=3, timeout=90):
     errors=[]
-    for base in MIRRORS:
-        try:
-            data=fetch(base+path)
-            if expected and hashlib.sha512(data).hexdigest()!=expected.lower():
-                raise ValueError('Archive SHA-512 does not match the frozen package database')
-            return data,base
-        except (OSError,ValueError) as error:
-            errors.append(f'{base}: {type(error).__name__}')
+    for attempt in range(attempts):
+        retryable=False
+        for base in MIRRORS:
+            try:
+                data=fetch(base+path,timeout=timeout)
+                if expected and hashlib.sha512(data).hexdigest()!=expected.lower():
+                    raise ValueError('Archive SHA-512 does not match the frozen package database')
+                return data,base
+            except OSError as error:
+                retryable=True
+                errors.append(f'{base}: {type(error).__name__}')
+            except ValueError as error:
+                errors.append(f'{base}: {error}')
+        if not retryable or attempt+1==attempts:break
+        print(f'Retrying build dependency {path} ({attempt+2}/{attempts}).',flush=True)
+        time.sleep(2**(attempt+1))
     raise RuntimeError(f'Could not download build dependency {path}: '+', '.join(errors))
 
 def parse_database(text):
@@ -256,7 +265,8 @@ def write_bundle(files,packages,destination,database_hash):
         'TeX Live 2019 final runtime subset for UPES question papers.\n'
         'The original files and notices remain unmodified except for the generated English-only language configuration and combined font map.\n'
         'Packages, source archives and their license information are in the frozen upstream repository:\n'+MIRRORS[0]+'\n'
-        'Original runtime and selected license/documentation archives are retained in archives/.\n'
+        'Original runtime archives and available supplementary license/documentation archives are retained in archives/.\n'
+        'See manifest.json package documentation fields for upstream archives that could not be retrieved.\n'
         'LaTeX files are generally LPPL; fonts and other packages retain their own licenses.\n')
     return manifest
 
@@ -297,11 +307,22 @@ def build(destination=DEST):
         data,_=mirrored(f'archive/{name}.tar.xz',checksum)
         (archives/f'{name}.tar.xz').write_bytes(data)
         files.update(read_runtime_archive(data))
-        metadata.append({'name':name,'revision':record.get('revision'),'sha512':checksum})
-        # Keep the upstream license documents when they are in a doc container.
+        package_metadata={'name':name,'revision':record.get('revision'),'sha512':checksum}
+        metadata.append(package_metadata)
+        # Retain supplementary upstream documents when available. These are
+        # not compiler inputs; a documentation mirror outage must not prevent
+        # building an otherwise complete, checksum-verified runtime.
         if record.get('doccontainerchecksum') and any(re.search(r'(readme|licen[cs]e|copying|copyright|ofl\.)',p,re.I) for p in record['docfiles']):
-            docs,_=mirrored(f'archive/{name}.doc.tar.xz',record['doccontainerchecksum'])
-            (archives/f'{name}.doc.tar.xz').write_bytes(docs)
+            doc_path=f'archive/{name}.doc.tar.xz'
+            package_metadata['documentation_sources']=[base+doc_path for base in MIRRORS]
+            try:
+                docs,_=mirrored(doc_path,record['doccontainerchecksum'],attempts=1,timeout=20)
+            except RuntimeError as error:
+                package_metadata['documentation_status']='unavailable'
+                print(f'Warning: supplementary documentation for {name} is unavailable; continuing with verified runtime files. {error}',flush=True)
+            else:
+                (archives/f'{name}.doc.tar.xz').write_bytes(docs)
+                package_metadata['documentation_status']='bundled'
     return write_bundle(files,metadata,destination,hashlib.sha256(database_bytes).hexdigest())
 
 if __name__=='__main__':
