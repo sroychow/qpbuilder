@@ -1,6 +1,12 @@
 # Remove the public TeX package service dependency
 
-## Current correction: resolve indirect font packages automatically
+## Current correction: remove GitHub API release discovery
+
+The pinned SwiftLaTeX release and ZIP filename are already known. The installer no longer calls `api.github.com` to discover them. It downloads the public release asset directly from `https://github.com/SwiftLaTeX/SwiftLaTeX/releases/download/v20022022/20-02-2022.zip`. This removes the unauthenticated API quota from this installation path; no GitHub token or workflow environment variable is needed for it. Download errors now identify the failing URL.
+
+Apply the complete updated `UPES_QP_Self_Contained_Fix.zip` at the repository root and commit all extracted changes, including `scripts/prepare_compiler.py` and `tests/test_prepare_compiler.py`. The existing format and browser PDF steps remain required. Tests verify the direct first request, the absence of API requests throughout a simulated complete installation, the retained format checks, and that a complete existing installation does not download again. Live binary download and browser compilation could not be verified in this workspace.
+
+## Earlier correction: resolve indirect font packages automatically
 
 The Times package also contains `zpzccmry.vf`, which references `pzcmi8r.tfm` from `zapfchan`. The earlier validator correctly found this missing metric, but the bundler still depended on a manually selected package list to supply it.
 

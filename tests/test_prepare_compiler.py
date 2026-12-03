@@ -27,12 +27,14 @@ class CompilerInstallTests(unittest.TestCase):
         with ZipFile(data,'w') as z:
             z.writestr('release/swiftlatexpdftex.js','function kpse_find_file_impl(nameptr,format,_mustexist){return 123;}')
             z.writestr('release/swiftlatexpdftex.wasm',b'\0asm1234')
-        release={'tag_name':installer.TAG,'html_url':'https://github.com/example/release','assets':[{'name':'engines.zip','browser_download_url':'https://github.com/example/engines.zip'}]}
+        downloads=[]
         def fetch(url):
-            if url==installer.API:return json.dumps(release).encode()
-            if url.endswith('engines.zip'):return data.getvalue()
-            if url.endswith('.fmt'):return fmt
-            return b'license text'
+            downloads.append(url)
+            if url==installer.ARCHIVE_URL:return data.getvalue()
+            if url==f'{installer.FORMAT_SOURCE}/{installer.FORMAT_NAME}':return fmt
+            if url in (f'https://raw.githubusercontent.com/SwiftLaTeX/SwiftLaTeX/{installer.TAG}/LICENSE',f'{installer.FORMAT_SOURCE}/LICENSE'):
+                return b'license text'
+            raise AssertionError('Unexpected network dependency: '+url)
         with tempfile.TemporaryDirectory() as folder, patch.object(installer,'DEST',Path(folder)),patch.object(installer,'RUNTIME_DEST',Path(folder)/'texlive'),patch.object(installer,'FORMAT_SIZE',len(fmt)),patch.object(installer,'FORMAT_SHA256',hashlib.sha256(fmt).hexdigest()),patch.object(installer,'fetch',side_effect=fetch),contextlib.redirect_stdout(io.StringIO()):
             def bundle():
                 runtime=Path(folder)/'texlive';runtime.mkdir(exist_ok=True)
@@ -45,9 +47,24 @@ class CompilerInstallTests(unittest.TestCase):
             self.assertEqual((Path(folder)/installer.FORMAT_NAME).read_bytes(),fmt)
             self.assertIn('QP_LOCAL_TEX_V2',(Path(folder)/'swiftlatexpdftex.js').read_text())
             self.assertTrue(installer.installed(Path(folder)))
+            self.assertEqual(downloads.count(installer.ARCHIVE_URL),1)
+            self.assertEqual(len(downloads),4)
+            self.assertFalse(any('api.github.com' in url for url in downloads))
+            self.assertEqual(json.loads((Path(folder)/'release.json').read_text())['source'],installer.RELEASE_PAGE)
             with patch.object(installer,'fetch',side_effect=AssertionError('Complete install must not redownload')):installer.main()
             (Path(folder)/installer.FORMAT_NAME).unlink()
             self.assertFalse(installer.installed(Path(folder)))
+
+    def test_pinned_release_archive_does_not_require_api_discovery_or_credentials(self):
+        self.assertEqual(installer.ARCHIVE_URL,'https://github.com/SwiftLaTeX/SwiftLaTeX/releases/download/v20022022/20-02-2022.zip')
+        with tempfile.TemporaryDirectory() as folder,patch.object(installer,'DEST',Path(folder)),patch.object(installer,'fetch',side_effect=RuntimeError('stop after first request')) as fetch,contextlib.redirect_stdout(io.StringIO()):
+            with self.assertRaisesRegex(RuntimeError,'stop after first request'):installer.main()
+            fetch.assert_called_once_with(installer.ARCHIVE_URL)
+
+    def test_download_error_identifies_the_failing_url(self):
+        with patch.object(installer.urllib.request,'urlopen',side_effect=OSError('HTTP Error 403: rate limit exceeded')):
+            with self.assertRaisesRegex(RuntimeError,'Download failed for https://example.test/compiler.zip: HTTP Error 403'):
+                installer.fetch('https://example.test/compiler.zip')
 
     def test_worker_hook_does_not_depend_on_whitespace_or_apply_twice(self):
         source=b'function kpse_find_file_impl (nameptr, format, _mustexist) {return 0;}'
