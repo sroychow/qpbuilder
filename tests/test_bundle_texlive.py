@@ -59,7 +59,7 @@ class BundleTests(unittest.TestCase):
         db=('name seed\nrevision 42\ncontainerchecksum '+hashlib.sha512(package).hexdigest()+
             '\ndoccontainerchecksum '+hashlib.sha512(docs).hexdigest()+
             '\nrunfiles size=1\n RELOC/tex/latex/base/article.cls\ndocfiles size=1\n doc/latex/base/README.md\n').encode()
-        def fetch(url):
+        def fetch(url, , **kwargs):
             if url.endswith('texlive.tlpdb.xz'):return lzma.compress(db)
             if url.endswith('texlive.tlpdb.sha512'):return (hashlib.sha512(db).hexdigest()+' texlive.tlpdb\n').encode()
             if url.endswith('seed.doc.tar.xz'):return docs
