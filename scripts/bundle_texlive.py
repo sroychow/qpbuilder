@@ -25,14 +25,25 @@ SEEDS = (
     'collection-basic', 'latex', 'latex-bin', 'latex-fonts', 'latexconfig',
     'l3kernel', 'l3packages', 'l3backend', 'amsmath', 'amsfonts', 'tools',
     'graphics', 'graphics-cfg', 'graphics-def', 'geometry', 'psnfss', 'times',
-    'symbol', 'zapfding', 'helvetic', 'courier', 'cm', 'hyphen-base',
+    'symbol', 'zapfding', 'helvetic', 'courier', 'cm', 'rsfs', 'hyphen-base',
     'knuth-lib', 'tex-ini-files', 'iftex', 'epstopdf-pkg', 'pdftex',
+)
+# mathptmx's zptmcm7y virtual font uses rsfs10 even without \\mathscr.
+# Include every size used by the template's text and math font families.
+TEMPLATE_FONTS = (
+    'ptmr7t', 'ptmb7t', 'ptmri7t', 'ptmbi7t',
+    'zptmcm7t', 'zptmcm7m', 'zptmcm7y', 'zptmcm7v',
+    'cmr5', 'cmr7', 'cmr10', 'cmmi5', 'cmmi7', 'cmmi10',
+    'cmsy5', 'cmsy7', 'cmsy10', 'cmex10', 'cmtt8', 'cmtt9', 'cmtt10', 'cmtt12',
+    'msam5', 'msam7', 'msam10', 'msbm5', 'msbm7', 'msbm10',
+    'rsfs5', 'rsfs7', 'rsfs10',
 )
 REQUIRED_NAMES = {
     'article.cls', 'size11.clo', 'geometry.sty', 'amsmath.sty', 'amssymb.sty',
     'array.sty', 'longtable.sty', 'graphicx.sty', 'mathptmx.sty', 'latex.ltx',
     'pdflatex.ini', 'pdftexconfig.tex', 'cmr10.tfm', 'cmr10.pfb', '8r.enc', 'ptmr7t.tfm', 'pdftex.map',
-}
+    'rsfs.map', 'rsfs5.pfb', 'rsfs7.pfb', 'rsfs10.pfb',
+} | {name+'.tfm' for name in TEMPLATE_FONTS}
 VERSION = 2
 # Published frozen database checksum (texlive.tlpdb.sha512, 2020-03-10).
 DATABASE_SHA512 = '6b18d0cfb1ee67616835ae73b0b157800c8de67e6f538341fb08c8723a87a402ec98e5eab16134371e0c5c194e9745c531f86388325807f73e866c0f5de5edd4'
@@ -122,7 +133,9 @@ def make_pdftex_map(files):
     entries={}
     for path in sorted(files):
         if not (path.startswith('fonts/map/dvips/') and path.endswith('.map')):continue
-        for line in files[path].decode('latin1').splitlines():
+        # TeX map comments contain form feeds. splitlines() treats a form feed
+        # as a new line, turning "% \\f New Century Schoolbook" into a font.
+        for line in files[path].decode('latin1').split('\n'):
             clean=line.strip()
             if not clean or clean.startswith(('%','#')):continue
             key=clean.split()[0]
@@ -136,6 +149,66 @@ def make_pdftex_map(files):
                 entries.setdefault(alias,alias+line[len(key):])
     return ('% Generated from unmodified bundled TeX Live font map entries.\n'+'\n'.join(entries[k] for k in sorted(entries))+'\n').encode('latin1')
 
+def virtual_font_dependencies(data):
+    """Read font definitions, skipping glyph packets, in a standard TeX VF."""
+    if len(data)<11 or data[:2]!=bytes((247,202)):
+        raise ValueError('Invalid virtual font header')
+    position=3+data[2]+8
+    fonts=set()
+    while position<len(data):
+        opcode=data[position];position+=1
+        if opcode==248:return fonts
+        if opcode<=241:
+            position+=4+opcode
+        elif opcode==242:
+            if position+12>len(data):break
+            length=int.from_bytes(data[position:position+4],'big')
+            position+=12+length
+        elif 243<=opcode<=246:
+            position+=opcode-242+12
+            if position+2>len(data):break
+            area_length,name_length=data[position:position+2];position+=2
+            end=position+area_length+name_length
+            if end>len(data):break
+            fonts.add(PurePosixPath(data[position:end].decode('ascii')).name)
+            position=end
+        else:
+            raise ValueError(f'Invalid virtual font opcode: {opcode}')
+    raise ValueError('Truncated virtual font')
+
+def validate_font_dependencies(files,font_map):
+    """Check indirect metrics and the template fonts' embeddable outlines."""
+    by_name={PurePosixPath(path).name:data for path,data in files.items()}
+    virtual={}
+    missing=set()
+    for path,data in files.items():
+        if not path.endswith('.vf'):continue
+        references=virtual_font_dependencies(data)
+        virtual[PurePosixPath(path).stem]=references
+        for name in references:
+            if name+'.tfm' not in by_name:
+                missing.add(name+'.tfm (referenced by '+PurePosixPath(path).name+')')
+    entries={line.split()[0]:line for line in font_map.decode('latin1').split('\n')
+             if line.strip() and not line.lstrip().startswith(('%','#'))}
+    pending=[name[:-4] for name in REQUIRED_NAMES if name.endswith('.tfm')]
+    checked=set()
+    while pending:
+        name=pending.pop()
+        if name in checked:continue
+        checked.add(name)
+        if name+'.tfm' not in by_name:
+            missing.add(name+'.tfm');continue
+        if name in virtual:
+            pending.extend(virtual[name]);continue
+        line=entries.get(name,'')
+        resources=re.findall(r'<{1,2}\[?([^<>\s\"]+)',line)
+        if not any(resource.endswith(('.pfb','.pfa','.t1')) for resource in resources):
+            missing.add(name+' (no embeddable Type 1 font map entry)')
+        for resource in resources:
+            if resource not in by_name:missing.add(resource+' (font map for '+name+')')
+    if missing:
+        raise RuntimeError('The bundled font dependencies are incomplete: '+', '.join(sorted(missing)))
+
 def write_bundle(files,packages,destination,database_hash):
     destination.mkdir(parents=True,exist_ok=True)
     files=dict(files)
@@ -144,6 +217,7 @@ def write_bundle(files,packages,destination,database_hash):
     # Build this format with the same WASM engine, not native pdfLaTeX.
     files['tex/latex/qp/pdflatex.ini']=b'\\input pdftexconfig.tex\n\\input latex.ltx\n\\endinput\n'
     font_map=make_pdftex_map(files)
+    validate_font_dependencies(files,font_map)
     files['fonts/map/pdftex/qp/pdftex.map']=font_map
     files['fonts/map/dvips/qp/psfonts.map']=font_map
     names={}
